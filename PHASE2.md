@@ -6,6 +6,28 @@
 
 This document proposes meaningful new features and provides a detailed, educational implementation plan for each. The focus is on concepts that help a junior developer grow into someone who can contribute meaningfully on a real team.
 
+> **Status 2026-10-06:** Nothing in sections 1–5 is implemented. The baseline is a four-route task API (no get-by-id) on SQLite and one frontend page, and it does not start as committed (see README). Do section 0 first.
+
+---
+
+## 0. Make the Baseline Run and Behave (do this first)
+
+**0.1 Make it importable and runnable.**
+Goal: fix the import in `backend/main.py`. Either move `main.py` into `backend/app/` and run `uvicorn app.main:app` from `backend/`, or keep it where it is and import `from app.routers import tasks`. Add a `requirements.txt` that lists `fastapi`, `uvicorn`, `sqlalchemy` and `pydantic`, plus `httpx` for tests.
+**Check:** from `backend/`, `uvicorn <module>:app --port 8000` starts and `curl localhost:8000/health` returns `{"status":"ok"}`.
+
+**0.2 Create the table.**
+Goal: on a fresh checkout the first request fails with `sqlite3.OperationalError: no such table: tasks`. Call `Base.metadata.create_all(bind=engine)` at startup for now (and note in a comment that Alembic replaces this later).
+**Check:** delete `test.db`, start the app, and `curl localhost:8000/api/tasks/` returns `{"data":[]}`.
+
+**0.3 Point it at Postgres.**
+Goal: `database.py` hard-codes SQLite even though the README and `docker-compose.yml` use Postgres. Read the URL from an environment variable with SQLite as the fallback, e.g. `os.getenv("DATABASE_URL", "sqlite:///./test.db")`, and add `psycopg[binary]` to `requirements.txt`. The `check_same_thread` argument already applies only to SQLite.
+**Check:** with `DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/grokbuildpython` set and the compose DB running, a created task appears in `psql`'s `SELECT * FROM tasks;`.
+
+**0.4 Pin the contract with a test, then fix the casing.**
+Goal: write `backend/tests/test_tasks.py` with FastAPI's `TestClient`. Create a task, `PUT` `{"completed": true}`, and assert that the title survives. That partial update already works because of `exclude_unset=True`, so this test protects behavior you already have. Then fix the snake_case vs camelCase mismatch (`due_date` vs `dueDate`): the routes return raw ORM objects, so the Pydantic `Task` schema never shapes the output. Either declare a response model (a `{ data: Task }` wrapper whose `model_config` sets `alias_generator=to_camel` and `populate_by_name=True`) or change `frontend/src/api/tasks.ts` to snake_case.
+**Check:** `pytest` passes, and the JSON from `POST /api/tasks/` uses the same key names that `tasks.ts` declares. While you're in there, change `POST` to return 201 (it returns 200 today) and update the test.
+
 ---
 
 ## 1. User Authentication & Authorization (JWT + Role-based)
